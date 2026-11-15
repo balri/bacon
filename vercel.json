@@ -1,8 +1,9 @@
 {
-	"crons": [
-		{
+	"schedules": {
+		"prime-daily-actor": {
+			"schedule": "5 14 * * *",
 			"path": "/api/prime-daily-actor",
-			"schedule": "5 14 * * *"
+			"requestMethod": "GET"
 		}
-	]
+	}
 }

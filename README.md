@@ -37,7 +37,7 @@ served from `/api`. The initial port includes:
 - `GET /api/movies/:actorId`
 - `GET /api/actors/:movieId`
 - `GET /api/actor/:actorId`
-- `GET /api/prime-daily-actor` (Vercel Cron only; requires `CRON_SECRET`)
+- `GET /api/prime-daily-actor` (Vercel Schedule; requires `CRON_SECRET`)
 
 Use the repository root (`.`) as the Vercel project root directory.
 
@@ -69,11 +69,12 @@ For local development, `npm run dev` proxies `/api` to the legacy backend at
 `vercel dev` from the repository root and configure the same environment
 variables.
 
-Vercel Cron runs `/api/prime-daily-actor` daily at 14:05 UTC (00:05 in
-Brisbane). It chooses an actor for the next Brisbane calendar date. Vercel
-sends `Authorization: Bearer <CRON_SECRET>` to scheduled invocations; keep that
-secret configured in the Production environment. To invoke it manually, set `CRON_SECRET` to the same value configured in
-Vercel, then run:
+The Vercel Schedule invokes `/api/prime-daily-actor` daily at 14:05 UTC
+(00:05 in Brisbane), within Vercel's schedule timing window. It chooses an
+actor for the next Brisbane calendar date. Vercel sends
+`Authorization: Bearer <CRON_SECRET>` to scheduled invocations; keep that
+secret configured in the Production environment. To invoke it manually, set
+`CRON_SECRET` to the same value configured in Vercel, then run:
 
 ```sh
 ./scripts/prime-daily-actor.sh
