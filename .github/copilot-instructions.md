@@ -28,7 +28,7 @@ This repository is a Vite + React + TypeScript app for the Bacon movie/actor exp
 - **Local Vercel dev:** run `vercel dev` from the repository root
 - **Project root for Vercel:** use the repository root (`.`)
 - **Current API routes:** `/api/daily-actor`, `/api/movies/:actorId`, `/api/actors/:movieId`, `/api/actor/:actorId`
-- **Required env vars:** `TMDB_API_KEY`, `BACON_SHEET_ID`, `BACON_SERVICE_ACCOUNT_EMAIL`, `BACON_PRIVATE_KEY`
+- **Required env vars:** `TMDB_API_KEY`, `DATABASE_URL`, `CRON_SECRET`
 - **Local compatibility:** `npm run dev` proxies `/api` to the legacy backend at `http://localhost:3000`.
 
 ## Project-Specific Patterns

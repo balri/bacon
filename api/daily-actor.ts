@@ -1,11 +1,8 @@
 import { createGetHandler } from "../server/http.js";
-import {
-	getBrisbaneDate,
-	getDailyActorFromSheet,
-} from "../server/dailyActor.js";
+import { getBrisbaneDate, getDailyActor } from "../server/dailyActor.js";
 
 export default createGetHandler(async (_request, response) => {
-	const actor = await getDailyActorFromSheet(getBrisbaneDate());
+	const actor = await getDailyActor(getBrisbaneDate());
 	if (!actor) {
 		response
 			.status(404)

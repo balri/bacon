@@ -44,30 +44,52 @@ Use the repository root (`.`) as the Vercel project root directory.
 Configure these Vercel environment variables:
 
 - `TMDB_API_KEY` (used by all API functions)
-- `BACON_SHEET_ID` (daily-actor reads and scheduled priming)
-- `BACON_SERVICE_ACCOUNT_EMAIL` (Google Sheets access)
-- `BACON_PRIVATE_KEY` (store the service-account private key;
-  escaped `\n`
-  newlines are supported)
+- `DATABASE_URL` (the pooled connection string for the dedicated Neon project)
 - `CRON_SECRET` (required to authorize the scheduled daily-actor write)
 
-The service account must have Editor access to the daily-actor spreadsheet.
-Read-only API routes use the read-only Sheets scope; the scheduled priming
-function uses the Sheets write scope.
+Before deploying, run
+[`db/migrations/001_daily_actors.sql`](./db/migrations/001_daily_actors.sql)
+in the Neon SQL Editor to create the daily-actor table.
 
-Create a `DailyActorIndex` tab in the spreadsheet and add these formulas:
+To migrate the existing history, export the `DailyActor` tab as CSV and import
+its columns into `daily_actors` in this order:
 
-- `A1`: `=IFERROR(MAX(FILTER(ROW(DailyActor!B:B),DailyActor!B:B<>"")),0)`
-- `A2`: `=IFERROR(MAX(ARRAYFORMULA(IFERROR(VALUE(DailyActor!A:A),0))),0)`
+- `Index` → `game_number`
+- `Date` → `play_date`
+- `Actor ID` → `actor_id`
+- `Bacon Number` → `bacon_number`
+- `Actor Name` → `actor_name`
+- `Timestamp` → `created_at`
+- `Result` → `result` (JSON)
 
-These track the last populated row and maximum game number. The API reads those
-two cells, the latest two rows for daily-actor lookups/writes, and the latest
-90 rows for recent-actor checks instead of downloading the full sheet.
+Connect to Neon with `psql "$DATABASE_URL"` and run `\copy` from the directory
+containing the CSV, replacing the file path with its absolute path. The
+provided export has no header row:
+
+```sql
+\copy daily_actors (game_number, play_date, actor_id, bacon_number, actor_name, created_at, result) FROM '/path/to/DailyActor.csv' WITH (FORMAT csv, HEADER false);
+```
+
+After importing, synchronize the generated game-number sequence so new rows
+continue after the imported history:
+
+```sql
+SELECT setval(
+  pg_get_serial_sequence('daily_actors', 'game_number'),
+  COALESCE(MAX(game_number), 1),
+  COUNT(*) > 0
+)
+FROM daily_actors;
+```
+
+Keep the spreadsheet as a backup until the deployed API and scheduled job have
+been verified against Neon. Then remove the old Sheets service-account and
+spreadsheet environment variables from Vercel.
 
 For local development, `npm run dev` proxies `/api` to the legacy backend at
-`http://localhost:3000`. To run the Vercel Functions locally instead, run
-`vercel dev` from the repository root and configure the same environment
-variables.
+`http://localhost:3000`. Set `DATABASE_URL` in the local environment to the
+same Neon project to run the API against Neon. To run the Vercel Functions
+locally instead, run `vercel dev` from the repository root.
 
 The Vercel Schedule invokes `/api/prime-daily-actor` daily at 14:05 UTC
 (00:05 in Brisbane), within Vercel's schedule timing window. It chooses an

@@ -24,7 +24,7 @@
 		"**/*.css": "stylelint --max-warnings 0"
 	},
 	"dependencies": {
-		"googleapis": "^178.0.0",
+		"@neondatabase/serverless": "^1.2.2",
 		"js-cookie": "^3.0.5",
 		"react": "^19.1.1",
 		"react-dom": "^19.1.1",

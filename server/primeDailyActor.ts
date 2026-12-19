@@ -1,9 +1,9 @@
 import { getRandomActor } from "./actorCredits.js";
 import {
 	getBrisbaneDate,
-	getDailyActorFromSheet,
-	isActorInSheet,
-	setDailyActorInSheet,
+	getDailyActor,
+	isActorInRecentHistory,
+	setDailyActor,
 } from "./dailyActor.js";
 import { getBaconNumber } from "./baconNumber.js";
 import { OperationTimeoutError } from "./tmdb.js";
@@ -32,7 +32,7 @@ export async function primeDailyActor(): Promise<PrimeDailyActorResult> {
 	const tomorrow = getBrisbaneDate(
 		new Date(Date.now() + 24 * 60 * 60 * 1000),
 	);
-	if (await getDailyActorFromSheet(tomorrow)) {
+	if (await getDailyActor(tomorrow)) {
 		return {
 			status: 200,
 			body: { message: "Daily actor for tomorrow is already set." },
@@ -51,7 +51,7 @@ export async function primeDailyActor(): Promise<PrimeDailyActorResult> {
 			};
 		}
 
-		if (await isActorInSheet(actor.id, 90)) {
+		if (await isActorInRecentHistory(actor.id, 90)) {
 			requireTime();
 			continue;
 		}
@@ -62,7 +62,7 @@ export async function primeDailyActor(): Promise<PrimeDailyActorResult> {
 			requireTime(),
 		);
 		if (baconNumberResult) {
-			await setDailyActorInSheet(tomorrow, actor, baconNumberResult);
+			await setDailyActor(tomorrow, actor, baconNumberResult);
 			return {
 				status: 200,
 				body: { message: "Daily actor for tomorrow has been set." },
