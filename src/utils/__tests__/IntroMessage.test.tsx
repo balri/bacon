@@ -6,9 +6,19 @@ import IntroMessage from "../IntroMessage";
 
 describe("IntroMessage", () => {
 	it("renders intro message", () => {
-		render(<IntroMessage onStart={() => {}} />);
+		render(
+			<IntroMessage
+				onCreatePlayer={async () => {}}
+				onRecoverPlayer={async () => {}}
+				onStart={() => {}}
+				recoveryCode={null}
+				error={null}
+				isSubmitting={false}
+			/>,
+		);
 		expect(
 			screen.getByText("Welcome to Six Degrees of Kevin Bacon!"),
 		).toBeInTheDocument();
+		expect(screen.getByLabelText("Your name")).toBeInTheDocument();
 	});
 });

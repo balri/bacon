@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from "react";
 
-import { getDailyActor } from "./api";
+import type { PlayerProfile } from "../shared/player";
+
+import {
+	createPlayer,
+	getDailyActor,
+	getPlayer,
+	recoverPlayer,
+	savePlayerHistory,
+} from "./api";
 import ActorView from "./actors/ActorView";
 import Loading from "./utils/Loading";
 import "./index.css";
@@ -13,7 +21,10 @@ import {
 	getTodayDateString,
 	getCookieData,
 	setCookieData,
-	getAllCookieData,
+	getPlayerHistoryFromCookie,
+	getPlayerProfileCookie,
+	restorePlayerHistory,
+	setPlayerProfileCookie,
 } from "./utils/cookie";
 import FailureMessage from "./utils/FailureMessage";
 import {
@@ -33,14 +44,21 @@ function isActor(item: {
 function App() {
 	const today = getTodayDateString();
 
-	const [showIntro, setShowIntro] = useState(() => {
-		const allCookies = getAllCookieData();
-		return Object.keys(allCookies).length === 0;
-	});
+	const [showIntro, setShowIntro] = useState(false);
+	const [initializing, setInitializing] = useState(true);
 	const [stack, setStack] = useState<
 		Array<{ type: "actor" | "movie"; data: Actor | Movie }>
 	>([]);
 	const [loading, setLoading] = useState(true);
+	const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(
+		null,
+	);
+	const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+	const [onboardingError, setOnboardingError] = useState<string | null>(null);
+	const [isSubmitting, setIsSubmitting] = useState(false);
+	const [historySaveError, setHistorySaveError] = useState<string | null>(
+		null,
+	);
 	const [gameNumber, setGameNumber] = useState<number | null>(null);
 	const [endMessage, setEndMessage] = useState<null | {
 		type: string;
@@ -48,67 +66,154 @@ function App() {
 	}>(null);
 
 	useEffect(() => {
-		const allCookies = getAllCookieData();
-		if (Object.keys(allCookies).length === 0) {
+		void initializePlayer();
+	}, [today]);
+
+	async function initializePlayer() {
+		try {
+			const player = await getPlayer();
+			if (!player) {
+				setShowIntro(true);
+				return;
+			}
+
+			const localProfile = getPlayerProfileCookie();
+			setPlayerProfileCookie(player.profile);
+			setPlayerProfile(player.profile);
+			if (localProfile?.id === player.profile.id) {
+				try {
+					const synced = await savePlayerHistory(
+						getPlayerHistoryFromCookie(),
+					);
+					restorePlayerHistory(synced.history, true);
+					setHistorySaveError(null);
+				} catch {
+					setHistorySaveError(
+						"Your stats are saved in this browser but could not be synced. They will retry next time you open the game.",
+					);
+				}
+			} else {
+				restorePlayerHistory(player.history);
+			}
+			setShowIntro(false);
+			await loadCurrentGame();
+		} catch (error) {
+			setOnboardingError(
+				error instanceof Error
+					? error.message
+					: "Could not load your player profile.",
+			);
 			setShowIntro(true);
+		} finally {
+			setInitializing(false);
+			setLoading(false);
+		}
+	}
+
+	async function loadCurrentGame() {
+		setLoading(true);
+		const data = getCookieData(today);
+		const actor = await getDailyActor();
+		if (!actor) {
 			setLoading(false);
 			return;
 		}
-		const data = getCookieData(today);
-		if (data && data.actorId) {
-			setShowIntro(false);
-			setLoading(true);
-			(async () => {
-				const actor = await getDailyActor();
-				if (actor) {
-					setGameNumber(actor.game_number ?? null);
-					if (actor.id === data.actorId) {
-						if (data.stack) {
-							setStack(data.stack);
-						} else {
-							setStack([{ type: "actor", data: actor }]);
-						}
-						if (data.completed) {
-							setEndMessage({
-								type: "success",
-								node: (
-									<SuccessMessage
-										firstActor={actor}
-										degrees={data.degrees || 0}
-										numSolved={data.numSolved || 1}
-										longestStreak={data.longestStreak || 1}
-										streak={data.streak || 1}
-									/>
-								),
-							});
-						} else {
-							setEndMessage({
-								type: "failure",
-								node: <FailureMessage firstActor={actor} />,
-							});
-						}
-					} else {
-						setStack([{ type: "actor", data: actor }]);
-						setEndMessage(null);
-					}
-				}
-				setLoading(false);
-			})();
-		} else {
-			setShowIntro(false);
-			loadActor();
-		}
-	}, [today]);
-
-	async function loadActor() {
-		setLoading(true);
-		const actor = await getDailyActor();
-		if (actor) {
+		setGameNumber(actor.game_number ?? null);
+		if (!data?.actorId || actor.id !== data.actorId) {
 			setStack([{ type: "actor", data: actor }]);
-			setGameNumber(actor.game_number ?? null);
 			setEndMessage(null);
+			setLoading(false);
+			return;
+		}
+
+		setStack(data.stack ?? [{ type: "actor", data: actor }]);
+		if (data.completed) {
+			setEndMessage({
+				type: "success",
+				node: (
+					<SuccessMessage
+						firstActor={actor}
+						degrees={data.degrees || 0}
+						numSolved={data.numSolved || 1}
+						longestStreak={data.longestStreak || 1}
+						streak={data.streak || 1}
+					/>
+				),
+			});
+		} else {
+			setEndMessage({
+				type: "failure",
+				node: <FailureMessage firstActor={actor} />,
+			});
 		}
 		setLoading(false);
+	}
+
+	async function handleCreatePlayer(displayName: string) {
+		setIsSubmitting(true);
+		setOnboardingError(null);
+		setHistorySaveError(null);
+		try {
+			const player = await createPlayer(
+				displayName,
+				getPlayerHistoryFromCookie(),
+			);
+			setPlayerProfileCookie(player.profile);
+			setPlayerProfile(player.profile);
+			restorePlayerHistory(player.history, true);
+			setRecoveryCode(player.recoveryCode);
+		} catch (error) {
+			setOnboardingError(
+				error instanceof Error
+					? error.message
+					: "Could not create your player profile.",
+			);
+		} finally {
+			setIsSubmitting(false);
+		}
+	}
+
+	async function handleRecoverPlayer(code: string) {
+		setIsSubmitting(true);
+		setOnboardingError(null);
+		setHistorySaveError(null);
+		try {
+			const localProfile = getPlayerProfileCookie();
+			const player = await recoverPlayer(code);
+			setPlayerProfileCookie(player.profile);
+			setPlayerProfile(player.profile);
+			if (localProfile?.id === player.profile.id) {
+				try {
+					const synced = await savePlayerHistory(
+						getPlayerHistoryFromCookie(),
+					);
+					restorePlayerHistory(synced.history, true);
+					setHistorySaveError(null);
+				} catch {
+					setHistorySaveError(
+						"Your stats are saved in this browser but could not be synced. They will retry next time you open the game.",
+					);
+				}
+			} else {
+				restorePlayerHistory(player.history);
+			}
+			setShowIntro(false);
+			await loadCurrentGame();
+		} catch (error) {
+			setOnboardingError(
+				error instanceof Error
+					? error.message
+					: "Could not restore your player stats.",
+			);
+		} finally {
+			setIsSubmitting(false);
+		}
+	}
+
+	function handleStart() {
+		setRecoveryCode(null);
+		setShowIntro(false);
+		void loadCurrentGame();
 	}
 
 	function handleMovieClick(movie: Movie) {
@@ -142,6 +247,18 @@ function App() {
 			degrees: actorsInStack.length - 1,
 			stack: stack,
 		});
+		if (playerProfile) {
+			void savePlayerHistory(getPlayerHistoryFromCookie())
+				.then(({ history }) => {
+					restorePlayerHistory(history, true);
+					setHistorySaveError(null);
+				})
+				.catch(() => {
+					setHistorySaveError(
+						"Your stats are saved in this browser but could not be synced. They will retry next time you open the game.",
+					);
+				});
+		}
 		if (type === "success") {
 			setEndMessage({
 				type,
@@ -170,13 +287,24 @@ function App() {
 
 	const current = stack[stack.length - 1];
 
+	if (initializing) {
+		return (
+			<div className="app-container">
+				<h1 className="main-title">🎬 Mmmm, Bacon 🥓</h1>
+				<Loading />
+			</div>
+		);
+	}
+
 	if (showIntro) {
 		return (
 			<IntroMessage
-				onStart={() => {
-					setShowIntro(false);
-					loadActor();
-				}}
+				onCreatePlayer={handleCreatePlayer}
+				onRecoverPlayer={handleRecoverPlayer}
+				onStart={handleStart}
+				recoveryCode={recoveryCode}
+				error={onboardingError}
+				isSubmitting={isSubmitting}
 			/>
 		);
 	}
@@ -201,17 +329,34 @@ function App() {
 
 	if (endMessage) {
 		return (
-			<EndMessage
-				endMessage={endMessage.node}
-				stack={stack}
-				gameNumber={gameNumber}
-			/>
+			<>
+				{historySaveError && (
+					<p className="error-message" role="alert">
+						{historySaveError}
+					</p>
+				)}
+				<EndMessage
+					endMessage={endMessage.node}
+					stack={stack}
+					gameNumber={gameNumber}
+				/>
+			</>
 		);
 	}
 
 	return (
 		<div className="app-container">
 			<h1 className="main-title">🎬 Mmmm, Bacon 🥓</h1>
+			{historySaveError && (
+				<p className="error-message" role="alert">
+					{historySaveError}
+				</p>
+			)}
+			{playerProfile && (
+				<p className="player-name">
+					Stats saved for {playerProfile.displayName}
+				</p>
+			)}
 			{gameNumber != null && (
 				<p className="game-number">
 					Game #{gameNumber} ·{" "}

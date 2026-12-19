@@ -1,10 +1,15 @@
 import Cookies from "js-cookie";
 
+import type { PlayerHistory, PlayerProfile } from "../../shared/player";
+
 import type { Actor, Movie } from "./types";
 
 export const COOKIE_NAME = "bacon_game";
+export const PLAYER_PROFILE_COOKIE_NAME = "bacon_player_profile";
+const PLAYER_ID_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-type CookieData = {
+export type CookieData = {
 	completed: boolean;
 	actorId?: number | null;
 	degrees?: number;
@@ -13,6 +18,44 @@ type CookieData = {
 	streak?: number | null;
 	stack?: Array<{ type: "actor" | "movie"; data: Actor | Movie }>;
 };
+
+export function getPlayerProfileCookie(): PlayerProfile | null {
+	const cookie = Cookies.get(PLAYER_PROFILE_COOKIE_NAME);
+	if (!cookie) {
+		return null;
+	}
+	try {
+		const profile: unknown = JSON.parse(cookie);
+		if (
+			typeof profile === "object" &&
+			profile !== null &&
+			"id" in profile &&
+			"displayName" in profile &&
+			typeof profile.id === "string" &&
+			PLAYER_ID_PATTERN.test(profile.id) &&
+			typeof profile.displayName === "string" &&
+			profile.displayName.trim().length > 0
+		) {
+			return {
+				id: profile.id,
+				displayName: profile.displayName,
+			};
+		}
+	} catch {
+		Cookies.remove(PLAYER_PROFILE_COOKIE_NAME);
+	}
+	return null;
+}
+
+export function setPlayerProfileCookie(profile: PlayerProfile): void {
+	Cookies.set(PLAYER_PROFILE_COOKIE_NAME, JSON.stringify(profile), {
+		expires: 365,
+		sameSite: "Lax",
+		secure:
+			typeof window !== "undefined" &&
+			window.location.protocol === "https:",
+	});
+}
 
 export function getTodayDateString() {
 	return new Date().toLocaleDateString("en-CA", {
@@ -53,6 +96,59 @@ export function getAllCookieData(): { [key: string]: CookieData } {
 		}
 	}
 	return {};
+}
+
+export function getPlayerHistoryFromCookie(): PlayerHistory {
+	const allData = getAllCookieData();
+	const history: PlayerHistory = {};
+	for (const [date, data] of Object.entries(allData)) {
+		if (typeof data.completed !== "boolean") {
+			continue;
+		}
+		history[date] = {
+			completed: data.completed,
+			actorId: data.actorId ?? null,
+			degrees: data.degrees ?? 0,
+			numSolved: data.numSolved ?? 0,
+			longestStreak: data.longestStreak ?? 0,
+			streak: data.streak ?? 0,
+		};
+	}
+	return history;
+}
+
+export function restorePlayerHistory(
+	history: PlayerHistory,
+	preserveLocalStack = false,
+): void {
+	const localData = preserveLocalStack ? getAllCookieData() : {};
+	const today = Date.parse(`${getTodayDateString()}T00:00:00.000Z`);
+	const dates = Object.keys(history).sort();
+	const latestDate = dates[dates.length - 1];
+	const restoredDates = dates.filter((date) => {
+		const dataDate = Date.parse(`${date}T00:00:00.000Z`);
+		const daysAgo = (today - dataDate) / 86400000;
+		return daysAgo >= 0 && daysAgo <= 2;
+	});
+	if (latestDate && !restoredDates.includes(latestDate)) {
+		restoredDates.push(latestDate);
+	}
+
+	const restored: Record<string, CookieData> = {};
+	for (const date of restoredDates) {
+		const stats = history[date];
+		if (!stats) {
+			continue;
+		}
+		const localEntry = localData[date];
+		restored[date] = {
+			...stats,
+			...(localEntry?.stack ? { stack: localEntry.stack } : {}),
+		};
+	}
+	Cookies.set(COOKIE_NAME, JSON.stringify(restored), {
+		expires: 365 * 30,
+	});
 }
 
 function minifyStack(stack: CookieData["stack"]): CookieData["stack"] {

@@ -10,10 +10,13 @@ type Handler = (
 	response: VercelResponse,
 ) => Promise<void>;
 
-export function createGetHandler(handler: Handler) {
+export function createMethodHandler(
+	methods: readonly string[],
+	handler: Handler,
+) {
 	return async (request: VercelRequest, response: VercelResponse) => {
-		if (request.method !== "GET") {
-			response.setHeader("Allow", "GET");
+		if (!request.method || !methods.includes(request.method)) {
+			response.setHeader("Allow", methods.join(", "));
 			return response.status(405).json({ error: "Method not allowed." });
 		}
 
@@ -37,6 +40,10 @@ export function createGetHandler(handler: Handler) {
 			});
 		}
 	};
+}
+
+export function createGetHandler(handler: Handler) {
+	return createMethodHandler(["GET"], handler);
 }
 
 export function requireCronAuthorization(

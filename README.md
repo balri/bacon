@@ -38,6 +38,9 @@ served from `/api`. The initial port includes:
 - `GET /api/actors/:movieId`
 - `GET /api/actor/:actorId`
 - `GET /api/prime-daily-actor` (Vercel Schedule; requires `CRON_SECRET`)
+- `GET /api/player` and `POST /api/player`
+- `POST /api/player/recover`
+- `POST /api/player/history`
 
 Use the repository root (`.`) as the Vercel project root directory.
 
@@ -49,7 +52,20 @@ Configure these Vercel environment variables:
 
 Before deploying, run
 [`db/migrations/001_daily_actors.sql`](./db/migrations/001_daily_actors.sql)
-in the Neon SQL Editor to create the daily-actor table.
+in the Neon SQL Editor to create the daily-actor table. Then run
+[`db/migrations/002_player_history.sql`](./db/migrations/002_player_history.sql)
+to enable player profiles and stat recovery.
+
+On first visit, players create a profile with a display name. The app stores
+their name and player ID in a browser cookie, and gives them a recovery code
+once. They must save that code separately to restore stats after losing their
+browser cookies; a name alone is not used to retrieve an account. The server
+stores only a hash of the recovery code and an `HttpOnly` session cookie.
+
+Per-day completion, actor ID, degrees, total solved, and streak stats are kept
+in Neon going forward. Actor/movie stacks are not stored in the database. When
+a profile is first created, the current browser's saved stats are copied over;
+older entries already pruned from that browser cookie cannot be recovered.
 
 To migrate the existing history, export the `DailyActor` tab as CSV and import
 its columns into `daily_actors` in this order:
@@ -86,10 +102,10 @@ Keep the spreadsheet as a backup until the deployed API and scheduled job have
 been verified against Neon. Then remove the old Sheets service-account and
 spreadsheet environment variables from Vercel.
 
-For local development, `npm run dev` proxies `/api` to the legacy backend at
-`http://localhost:3000`. Set `DATABASE_URL` in the local environment to the
-same Neon project to run the API against Neon. To run the Vercel Functions
-locally instead, run `vercel dev` from the repository root.
+For local development, `npm run dev` proxies `/api` to `http://localhost:3000`.
+Run `vercel dev` from the repository root to serve the Vercel Functions there,
+and set `DATABASE_URL`, `TMDB_API_KEY`, and `CRON_SECRET` in the local
+environment.
 
 The Vercel Schedule invokes `/api/prime-daily-actor` daily at 14:05 UTC
 (00:05 in Brisbane), within Vercel's schedule timing window. It chooses an

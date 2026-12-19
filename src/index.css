@@ -50,6 +50,13 @@ body {
 	text-align: center;
 }
 
+.player-name {
+	color: #64748b;
+	font-size: 0.9rem;
+	margin: -1rem 0 1.5rem;
+	text-align: center;
+}
+
 .actor-card,
 .movie-card {
 	align-items: center;
@@ -489,6 +496,51 @@ body {
 .intro-message p {
 	font-size: 1.1rem;
 	margin-bottom: 2rem;
+}
+
+.player-onboarding {
+	display: grid;
+	gap: 0.6rem;
+	margin-bottom: 1.5rem;
+	text-align: left;
+}
+
+.intro-message .player-data-notice {
+	color: #64748b;
+	font-size: 0.9rem;
+	margin: -1rem 0 1.5rem;
+}
+
+.player-onboarding label {
+	color: #334155;
+	font-size: 0.95rem;
+	font-weight: 600;
+}
+
+.player-onboarding input,
+.recovery-code {
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	box-sizing: border-box;
+	color: #1e293b;
+	font: inherit;
+	padding: 0.65rem 0.75rem;
+	width: 100%;
+}
+
+.recovery-code {
+	background: #f8fafc;
+	display: block;
+	font-family: monospace;
+	font-size: 1.05rem;
+	margin: 1rem 0;
+	overflow-wrap: anywhere;
+	text-align: center;
+}
+
+.player-onboarding .daily-actor-btn {
+	justify-self: center;
+	margin-top: 0.5rem;
 }
 
 @media (width <=600px) {

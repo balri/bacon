@@ -1,8 +1,10 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import Cookies from "js-cookie";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { COOKIE_NAME, PLAYER_PROFILE_COOKIE_NAME } from "../utils/cookie";
 
 vi.mock("../api", async () => {
 	const actual = await vi.importActual<object>("../api");
@@ -14,6 +16,21 @@ vi.mock("../api", async () => {
 			profile_path: "",
 			character: "Forrest Gump",
 		}),
+		getPlayer: vi.fn().mockResolvedValue(null),
+		createPlayer: vi
+			.fn()
+			.mockImplementation(async (displayName, history) => ({
+				profile: {
+					id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+					displayName,
+				},
+				recoveryCode: "A".repeat(32),
+				history,
+			})),
+		recoverPlayer: vi.fn(),
+		savePlayerHistory: vi
+			.fn()
+			.mockImplementation(async (history) => ({ history })),
 		getActorsForMovie: vi.fn().mockResolvedValue([
 			{
 				id: 1,
@@ -45,28 +62,112 @@ vi.mock("../api", async () => {
 	};
 });
 
+async function createPlayerAndBegin() {
+	await screen.findByLabelText("Your name");
+	fireEvent.change(screen.getByLabelText("Your name"), {
+		target: { value: "Test Player" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Create profile" }));
+	await screen.findByRole("heading", { name: "Save your recovery code" });
+	fireEvent.click(
+		screen.getByRole("button", { name: "I've saved it — Begin" }),
+	);
+}
+
 describe("App", () => {
+	beforeEach(() => {
+		Cookies.remove(COOKIE_NAME);
+		Cookies.remove(PLAYER_PROFILE_COOKIE_NAME);
+	});
+
 	afterEach(() => vi.restoreAllMocks());
 
 	it("shows intro and begins game on begin", async () => {
 		render(<App />);
 		expect(screen.getByText("🎬 Mmmm, Bacon 🥓")).toBeInTheDocument();
-		fireEvent.click(screen.getByText(/begin/i));
+		await createPlayerAndBegin();
 		await waitFor(() =>
 			expect(screen.getByText("Tom Hanks")).toBeInTheDocument(),
 		);
 	});
 
+	it("keeps the game available when syncing existing local stats fails", async () => {
+		const api = await import("../api");
+		const cookie = await import("../utils/cookie");
+		const profile = {
+			id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+			displayName: "Saved Player",
+		};
+		cookie.setPlayerProfileCookie(profile);
+		vi.mocked(api.getPlayer).mockResolvedValueOnce({
+			profile,
+			history: {},
+		});
+		vi.mocked(api.savePlayerHistory).mockRejectedValueOnce(
+			new Error("temporary network failure"),
+		);
+
+		render(<App />);
+
+		await screen.findByText("Tom Hanks");
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Your stats are saved in this browser but could not be synced.",
+		);
+	});
+
+	it("restores dated stats after entering a recovery code", async () => {
+		const api = await import("../api");
+		const cookie = await import("../utils/cookie");
+		const today = cookie.getTodayDateString();
+		vi.mocked(api.recoverPlayer).mockResolvedValueOnce({
+			profile: {
+				id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+				displayName: "Saved Player",
+			},
+			history: {
+				[today]: {
+					actorId: 1,
+					completed: true,
+					degrees: 2,
+					numSolved: 8,
+					longestStreak: 4,
+					streak: 3,
+				},
+			},
+		});
+
+		render(<App />);
+		const recoveryInput = await screen.findByLabelText(
+			"Already have a recovery code?",
+		);
+		fireEvent.change(recoveryInput, {
+			target: { value: "A".repeat(32) },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Restore stats" }));
+
+		await screen.findByText("Congratulations!");
+		expect(cookie.getPlayerProfileCookie()).toEqual({
+			id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+			displayName: "Saved Player",
+		});
+		expect(cookie.getCookieData(today)).toMatchObject({
+			numSolved: 8,
+			longestStreak: 4,
+			streak: 3,
+		});
+		expect(cookie.getCookieData(today)?.stack).toBeUndefined();
+	});
+
 	it("shows loading spinner when loading", async () => {
 		render(<App />);
-		fireEvent.click(screen.getByText(/begin/i));
+		await createPlayerAndBegin();
 		expect(screen.getByText(/loading/i)).toBeInTheDocument();
 		await waitFor(() => screen.getByText("Tom Hanks"));
 	});
 
 	it("can go from actor to movie to actor", async () => {
 		render(<App />);
-		fireEvent.click(screen.getByText(/begin/i));
+		await createPlayerAndBegin();
 		await screen.findByText("Forrest Gump");
 		fireEvent.click(screen.getByText("Forrest Gump"));
 		await screen.findByText("Robin Wright");
@@ -87,6 +188,7 @@ describe("App", () => {
 		vi.spyOn(cookie, "getTodayDateString").mockReturnValue("2026-04-11");
 
 		render(<App />);
+		await createPlayerAndBegin();
 		await screen.findByText(/No Connection Found/i);
 	});
 
@@ -103,6 +205,7 @@ describe("App", () => {
 		vi.spyOn(cookie, "getTodayDateString").mockReturnValue("2026-04-11");
 
 		render(<App />);
+		await createPlayerAndBegin();
 
 		await screen.findByText("Select a movie:");
 		expect(screen.getByText("Tom Hanks")).toBeInTheDocument();
@@ -135,7 +238,7 @@ describe("App", () => {
 		]);
 
 		render(<App />);
-		fireEvent.click(screen.getByText(/begin/i));
+		await createPlayerAndBegin();
 		await screen.findByText("Big");
 		fireEvent.click(screen.getByText("Big"));
 		await screen.findByText("Kevin Bacon");
@@ -209,6 +312,7 @@ describe("App", () => {
 		vi.spyOn(cookie, "getTodayDateString").mockReturnValue("2026-04-11");
 
 		render(<App />);
+		await createPlayerAndBegin();
 		await screen.findByText(/congratulations/i);
 
 		fireEvent.click(screen.getByText("Steps"));
@@ -230,7 +334,7 @@ describe("App", () => {
 		]);
 
 		render(<App />);
-		fireEvent.click(screen.getByText(/begin/i));
+		await createPlayerAndBegin();
 		await screen.findByText("Forrest Gump");
 		fireEvent.click(screen.getByText("Big"));
 		await screen.findByText(/success|congratulations|kevin bacon/i);

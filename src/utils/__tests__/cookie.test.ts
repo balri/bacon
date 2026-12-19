@@ -7,11 +7,17 @@ import {
 	getTodayDateString,
 	getYesterdayDateString,
 	COOKIE_NAME,
+	getPlayerHistoryFromCookie,
+	getPlayerProfileCookie,
+	PLAYER_PROFILE_COOKIE_NAME,
+	restorePlayerHistory,
+	setPlayerProfileCookie,
 } from "../cookie";
 
 describe("cookie utils", () => {
 	beforeEach(() => {
 		Cookies.remove("bacon_game");
+		Cookies.remove(PLAYER_PROFILE_COOKIE_NAME);
 	});
 
 	it("sets and gets cookie data for today", () => {
@@ -100,5 +106,75 @@ describe("cookie utils", () => {
 		setCookieData({ completed: true, degrees: 1 });
 		const data = getCookieData(today);
 		expect(data?.longestStreak).toBe(5);
+	});
+
+	it("stores the display name and player ID in the profile cookie", () => {
+		setPlayerProfileCookie({
+			id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+			displayName: "Bacon Fan",
+		});
+
+		expect(getPlayerProfileCookie()).toEqual({
+			id: "f22bb48d-19d1-45f1-8c11-791d7e416d82",
+			displayName: "Bacon Fan",
+		});
+	});
+
+	it("exports daily stats without the actor and movie stack", () => {
+		const today = getTodayDateString();
+		setCookieData({
+			actorId: 123,
+			completed: true,
+			degrees: 2,
+			stack: [
+				{
+					type: "actor",
+					data: { id: 123, name: "Test Actor" },
+				},
+			],
+		});
+
+		expect(getPlayerHistoryFromCookie()[today]).toEqual({
+			actorId: 123,
+			completed: true,
+			degrees: 2,
+			longestStreak: 1,
+			numSolved: 1,
+			streak: 1,
+		});
+	});
+
+	it("restores dated stats while preserving a local stack when requested", () => {
+		const today = getTodayDateString();
+		const stack = [
+			{ type: "actor" as const, data: { id: 123, name: "Test Actor" } },
+		];
+		setCookieData({
+			actorId: 123,
+			completed: true,
+			degrees: 2,
+			stack,
+		});
+
+		restorePlayerHistory(
+			{
+				[today]: {
+					actorId: 123,
+					completed: true,
+					degrees: 2,
+					numSolved: 8,
+					longestStreak: 4,
+					streak: 3,
+				},
+			},
+			true,
+		);
+
+		expect(getCookieData(today)).toMatchObject({
+			numSolved: 8,
+			longestStreak: 4,
+			streak: 3,
+			stack,
+		});
 	});
 });
