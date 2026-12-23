@@ -51,7 +51,8 @@ export async function primeDailyActor(): Promise<PrimeDailyActorResult> {
 			};
 		}
 
-		if (await isActorInRecentHistory(actor.id, 90)) {
+		const daysWindow = Number(process.env["DAYS_WINDOW"] || 90);
+		if (await isActorInRecentHistory(actor.id, daysWindow)) {
 			requireTime();
 			continue;
 		}
